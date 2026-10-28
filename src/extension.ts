@@ -19,6 +19,7 @@ import { buildThreadSummary, type ThreadDigest } from './core/summary';
 import { parseSignal, type HookSignal } from './core/liveSignal';
 import { mergeHookConfig } from './core/hookInstall';
 import { sessionIdFromUri, openDecoration } from './core/openMarker';
+import { terminalName, terminalMatchesSession } from './core/terminalName';
 import { MetaStore } from './core/store';
 import type { AttentionCount, StateThresholds } from './core/state';
 import { renderChatDocument, CHAT_STRINGS_EN, type ChatStrings } from './ui/html';
@@ -262,21 +263,25 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
-  /** Terminal name of a session. Single source for creating and for finding it again. */
+  /** Terminal name of a session: label + short id (the id is the stable part, see core/terminalName). */
   function terminalLabel(sessionId: string, path: string): string {
-    return `Laia · ${sessionDisplayName(sessionId, path)}`;
+    return terminalName(sessionDisplayName(sessionId, path), sessionId);
   }
 
   /**
    * Returns the live terminal of the session, if it exists. First the map (those created
-   * by this startup); if not, adopts by name one that survived a window reload
-   * (VS Code keeps terminals but the extension loses its reference).
+   * by this startup); if not, adopts one that survived a window reload (VS Code keeps
+   * terminals but the extension loses its reference), matched by the session id embedded in
+   * its name — so a label change (AI title, /rename, own label) never loses the terminal.
    */
   function findTerminal(sessionId: string, path: string): vscode.Terminal | undefined {
     const tracked = terminalsBySession.get(sessionId);
-    if (tracked) return tracked;
-    const label = terminalLabel(sessionId, path);
-    const adopted = vscode.window.terminals.find((t) => t.name === label);
+    if (tracked && tracked.exitStatus === undefined) return tracked;
+    if (tracked) terminalsBySession.delete(sessionId);
+    const label = sessionDisplayName(sessionId, path);
+    const adopted = vscode.window.terminals.find(
+      (t) => t.exitStatus === undefined && terminalMatchesSession(t.name, sessionId, label),
+    );
     if (adopted) terminalsBySession.set(sessionId, adopted);
     return adopted;
   }
@@ -405,8 +410,16 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   function resumeById(sessionId: string, path: string, cwd: string | null, skipPermissions: boolean): void {
+    // One terminal per session: if it is already open (even from a previous window load),
+    // focus it instead of launching a second `claude --resume` on the same session.
+    const existing = findTerminal(sessionId, path);
+    if (existing) {
+      existing.show();
+      void vscode.window.setStatusBarMessage(vscode.l10n.t('Session already open — focused its terminal.'), 3000);
+      return;
+    }
     const flag = skipPermissions ? ' --dangerously-skip-permissions' : '';
-    // The terminal name matches the topic name in the tree (full, untruncated).
+    // The terminal name matches the topic name in the tree, plus the short session id.
     const terminal = vscode.window.createTerminal({ name: terminalLabel(sessionId, path), cwd: cwd ?? undefined });
     terminalsBySession.set(sessionId, terminal);
     terminal.show();
