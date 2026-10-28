@@ -24,5 +24,10 @@
   "command.snooze.title": "Posponer…",
   "command.unsnooze.title": "Dejar de posponer",
   "command.newSession.title": "Nueva sesión",
-  "command.summarizeSelection.title": "Resumir → nueva sesión"
+  "command.summarizeSelection.title": "Resumir → nueva sesión",
+  "command.addTask.title": "Añadir tarea",
+  "command.answerTask.title": "Responder duda",
+  "command.setTaskStatus.title": "Cambiar estado de la tarea",
+  "command.openTask.title": "Abrir tarea",
+  "command.openBoard.title": "Abrir tablero (tasks.json)"
 }

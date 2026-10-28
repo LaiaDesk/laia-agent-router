@@ -173,6 +173,33 @@
         "title": "%command.search.title%",
         "category": "Laia Agent Router",
         "icon": "$(search)"
+      },
+      {
+        "command": "laiaChats.addTask",
+        "title": "%command.addTask.title%",
+        "category": "Laia Agent Router",
+        "icon": "$(tasklist)"
+      },
+      {
+        "command": "laiaChats.answerTask",
+        "title": "%command.answerTask.title%",
+        "category": "Laia Agent Router",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "laiaChats.setTaskStatus",
+        "title": "%command.setTaskStatus.title%",
+        "category": "Laia Agent Router"
+      },
+      {
+        "command": "laiaChats.openTask",
+        "title": "%command.openTask.title%",
+        "category": "Laia Agent Router"
+      },
+      {
+        "command": "laiaChats.openBoard",
+        "title": "%command.openBoard.title%",
+        "category": "Laia Agent Router"
       }
     ],
     "menus": {
@@ -180,11 +207,20 @@
         {
           "command": "laiaChats.open",
           "when": "false"
+        },
+        {
+          "command": "laiaChats.openTask",
+          "when": "false"
         }
       ],
       "view/title": [
         {
           "command": "laiaChats.addProject",
+          "when": "view == laiaChats.sessions",
+          "group": "navigation@0"
+        },
+        {
+          "command": "laiaChats.addTask",
           "when": "view == laiaChats.sessions",
           "group": "navigation@0"
         },
@@ -212,6 +248,11 @@
           "command": "laiaChats.enableLiveSignal",
           "when": "view == laiaChats.sessions",
           "group": "navigation@5"
+        },
+        {
+          "command": "laiaChats.openBoard",
+          "when": "view == laiaChats.sessions",
+          "group": "1_board@1"
         }
       ],
       "view/item/context": [
@@ -219,6 +260,26 @@
           "command": "laiaChats.newSession",
           "when": "view == laiaChats.sessions && viewItem == project",
           "group": "inline@1"
+        },
+        {
+          "command": "laiaChats.addTask",
+          "when": "view == laiaChats.sessions && viewItem == project",
+          "group": "inline@0"
+        },
+        {
+          "command": "laiaChats.answerTask",
+          "when": "view == laiaChats.sessions && viewItem == task-question",
+          "group": "inline@1"
+        },
+        {
+          "command": "laiaChats.answerTask",
+          "when": "view == laiaChats.sessions && viewItem == task-question",
+          "group": "1_edit@0"
+        },
+        {
+          "command": "laiaChats.setTaskStatus",
+          "when": "view == laiaChats.sessions && viewItem =~ /^task/",
+          "group": "1_edit@1"
         },
         {
           "command": "laiaChats.resume",

@@ -24,5 +24,10 @@
   "command.snooze.title": "Snooze…",
   "command.unsnooze.title": "Unsnooze",
   "command.newSession.title": "New session",
-  "command.summarizeSelection.title": "Summarize → new session"
+  "command.summarizeSelection.title": "Summarize → new session",
+  "command.addTask.title": "Add task",
+  "command.answerTask.title": "Answer question",
+  "command.setTaskStatus.title": "Change task status",
+  "command.openTask.title": "Open task",
+  "command.openBoard.title": "Open task board (tasks.json)"
 }

@@ -21,9 +21,12 @@ import { mergeHookConfig } from './core/hookInstall';
 import { sessionIdFromUri, openDecoration } from './core/openMarker';
 import { terminalName, terminalMatchesSession } from './core/terminalName';
 import { MetaStore } from './core/store';
-import type { AttentionCount, StateThresholds } from './core/state';
+import type { StateThresholds } from './core/state';
+import { TaskBoard, defaultBoardPath, defaultLaiaHome } from './core/taskBoard';
+import { nextTaskId, transition, STATUSES, type Task, type TaskStatus } from './core/tasks';
+import { taskChipText } from './core/taskIcon';
 import { renderChatDocument, CHAT_STRINGS_EN, type ChatStrings } from './ui/html';
-import { SessionsTree, type TreeNode } from './ui/tree';
+import { SessionsTree, type TreeAttention, type TreeNode } from './ui/tree';
 
 function nonce(): string {
   let t = '';
@@ -54,6 +57,7 @@ function config() {
 
 export function activate(context: vscode.ExtensionContext): void {
   const store = new MetaStore(join(homedir(), '.laia-chats', 'store.json'));
+  const board = new TaskBoard(defaultBoardPath());
   const { root, includeTemp, thresholds } = config();
 
   // Status bar: textual summary of the topics that need you. Click → focuses the panel.
@@ -63,7 +67,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Badge on the Activity Bar icon + status bar, based on the number of topics that need you.
   let viewRef: vscode.TreeView<TreeNode> | undefined;
-  function applyAttention(count: AttentionCount): void {
+  function applyAttention(count: TreeAttention): void {
     if (viewRef) {
       viewRef.badge = count.total
         ? { value: count.total, tooltip: vscode.l10n.t('{0} topic(s) need you', count.total) }
@@ -74,18 +78,35 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const parts: string[] = [];
+    if (count.questions) parts.push(vscode.l10n.t('$(question) {0} for you', count.questions));
     if (count.awaiting) parts.push(vscode.l10n.t('$(circle-filled) {0} your turn', count.awaiting));
     if (count.blocked) parts.push(vscode.l10n.t('$(error) {0} blocked', count.blocked));
     statusItem.text = parts.join('  ·  ');
-    statusItem.tooltip = vscode.l10n.t('Laia Agent Router — topics waiting for your turn');
-    statusItem.backgroundColor = count.blocked
-      ? new vscode.ThemeColor('statusBarItem.errorBackground')
-      : new vscode.ThemeColor('statusBarItem.warningBackground');
+    statusItem.tooltip = count.proposals
+      ? vscode.l10n.t('Laia Agent Router — topics waiting for your turn · {0} proposal(s) for the tutor', count.proposals)
+      : vscode.l10n.t('Laia Agent Router — topics waiting for your turn');
+    statusItem.backgroundColor =
+      count.blocked || count.questions
+        ? new vscode.ThemeColor('statusBarItem.errorBackground')
+        : new vscode.ThemeColor('statusBarItem.warningBackground');
     statusItem.show();
   }
 
-  const tree = new SessionsTree(store, root, includeTemp, thresholds, applyAttention);
+  const tree = new SessionsTree(store, root, includeTemp, thresholds, applyAttention, board);
   context.subscriptions.push({ dispose: () => tree.dispose() });
+
+  // Task board: refresh when the tutor (or you) writes ~/.laia/tasks.json.
+  try {
+    mkdirSync(defaultLaiaHome(), { recursive: true });
+  } catch {
+    /* read-only home: the board simply stays empty */
+  }
+  const boardWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(defaultLaiaHome(), 'tasks.json'));
+  const refreshBoard = () => tree.reload();
+  boardWatcher.onDidCreate(refreshBoard);
+  boardWatcher.onDidChange(refreshBoard);
+  boardWatcher.onDidDelete(refreshBoard);
+  context.subscriptions.push(boardWatcher);
 
   const view = vscode.window.createTreeView('laiaChats.sessions', {
     treeDataProvider: tree,
@@ -612,6 +633,96 @@ export function activate(context: vscode.ExtensionContext): void {
       { title: vscode.l10n.t('Recap summary (most recent first)'), matchOnDetail: true },
     );
     if (pick) openByPath(pick.recap.path, pick.recap.projectKey);
+  });
+
+  // ---- Task board commands ----
+  const nowIso = () => new Date().toISOString();
+
+  /** Find the tree session node for a task's sessionId, if its transcript exists. */
+  function sessionNodeFor(task: Task): TreeNode | undefined {
+    if (!task.sessionId) return undefined;
+    for (const project of tree.getProjects()) {
+      const session = project.sessions.find((s) => s.id === task.sessionId);
+      if (session) return { kind: 'session', session, project };
+    }
+    return undefined;
+  }
+
+  async function pickProjectCwd(): Promise<string | undefined> {
+    const known = tree.knownCwds();
+    const items: vscode.QuickPickItem[] = known.map((cwd) => ({ label: basename(cwd), description: cwd }));
+    items.push({ label: vscode.l10n.t('Other folder…'), description: '' });
+    const pick = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('Project of the task'), matchOnDescription: true });
+    if (!pick) return undefined;
+    if (pick.description) return pick.description;
+    const typed = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Absolute path of the project folder'), value: homedir() + '/' });
+    return typed?.trim() || undefined;
+  }
+
+  cmd('laiaChats.addTask', async (node?: TreeNode) => {
+    const preset = node?.kind === 'project' ? tree.knownCwds().find((c) => basename(c) === basename(node.project.dir) || c === node.project.dir) : undefined;
+    const project = preset ?? (await pickProjectCwd());
+    if (!project) return;
+    const title = await vscode.window.showInputBox({ title: vscode.l10n.t('New task'), prompt: vscode.l10n.t('What has to be done? (one line; the tutor writes the brief)') });
+    if (!title?.trim()) return;
+    const now = nowIso();
+    board.write((b) => {
+      const task: Task = {
+        id: nextTaskId(b), project, title: title.trim(), status: 'todo', sessionId: null, dependsOn: [], related: [], chain: null,
+        deploy: false, gate: null, question: null, proposal: null, evidence: null, history: [[now, 'juan', 'todo', null]], createdAt: now, updatedAt: now,
+      };
+      return { ...b, tasks: [...b.tasks, task] };
+    });
+    tree.reload();
+  });
+
+  cmd('laiaChats.answerTask', async (node?: TreeNode) => {
+    if (node?.kind !== 'task') return;
+    const t = node.task;
+    const q = t.question;
+    if (!q || q.answer !== undefined) return;
+    const answer = await vscode.window.showInputBox({ title: `[${t.id}] ${t.title}`, prompt: q.text, placeHolder: vscode.l10n.t('Your answer') });
+    if (answer === undefined || !answer.trim()) return;
+    const now = nowIso();
+    board.write((b) => ({
+      ...b,
+      tasks: b.tasks.map((x) =>
+        x.id !== t.id
+          ? x
+          : transition({ ...x, question: { ...q, answer: answer.trim(), answeredAt: now } }, q.for === 'juan' ? 'doing' : x.status, 'juan', `answer: ${answer.trim()}`, now),
+      ),
+    }));
+    tree.reload();
+  });
+
+  cmd('laiaChats.setTaskStatus', async (node?: TreeNode) => {
+    if (node?.kind !== 'task') return;
+    const t = node.task;
+    const items = STATUSES.map((s) => ({ label: vscode.l10n.t(taskChipText(s)).replace(' {0}', ''), status: s }));
+    const pick = await vscode.window.showQuickPick(items, { title: `[${t.id}] ${t.title}`, placeHolder: vscode.l10n.t('New status') });
+    if (!pick) return;
+    const status: TaskStatus = pick.status;
+    const now = nowIso();
+    board.write((b) => ({ ...b, tasks: b.tasks.map((x) => (x.id === t.id ? transition(x, status, 'juan', null, now) : x)) }));
+    tree.reload();
+  });
+
+  cmd('laiaChats.openTask', (node?: TreeNode) => {
+    if (node?.kind !== 'task') return;
+    const sessionNode = sessionNodeFor(node.task);
+    if (sessionNode) {
+      openSession(sessionNode);
+      return;
+    }
+    const t = node.task;
+    const q = t.question && t.question.answer === undefined ? ` · ${t.question.text}` : '';
+    void vscode.window.showInformationMessage(`[${t.id}] ${t.title} · ${vscode.l10n.t(taskChipText(t.status), t.gate?.missing ?? '')}${q}`);
+  });
+
+  cmd('laiaChats.openBoard', async () => {
+    if (!board.exists()) board.write((b) => b);
+    const doc = await vscode.workspace.openTextDocument(board.path);
+    await vscode.window.showTextDocument(doc);
   });
 
   cmd('laiaChats.search', async () => {
