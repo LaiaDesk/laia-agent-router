@@ -37,6 +37,12 @@ Router is for that workflow — the "router of attention" for people juggling ma
 - **Recap timeline & global search** — jump across checkpoints and search every chat.
 - **Add project** — scaffold a new project folder, optionally `git init`, a structured `PROJECT.md`,
   and launch an agent — without leaving the editor.
+- **Task board** — a global `~/.laia/tasks.json` shared with a "tutor" agent
+  ([laia-tutor](https://github.com/LaiaDesk/laia-tutor)): tasks appear under each project with their
+  business status (pending / not launched / in progress / in review / blocked / done) next to the live
+  state of the session working on them. A red `?` blinks when the tutor escalated a question only you
+  can answer (answer it from the context menu); a purple `◆` marks a proposal waiting for the tutor.
+  "Add task" from the view title or a project; the status bar counts the questions for you.
 - **Bilingual** — English by default, Spanish when VS Code's display language is Spanish (native
   `vscode.l10n`). Contributions for more languages are welcome.
 
