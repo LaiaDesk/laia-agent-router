@@ -28,7 +28,10 @@ export function clearDetailCache(): void {
   cache.clear();
 }
 
-/** Readable label for a session: AI title → first human message → short id. */
+/**
+ * Readable label for a session, identical to what Claude Code shows in `/resume`:
+ * declared title (agent name / custom title / AI title / summary) → first human message → short id.
+ */
 export function sessionLabel(detail: ParsedSession, fallbackId: string): string {
   if (detail.title) return detail.title;
   const firstUser = detail.messages.find((m) => m.role === 'user' && !m.meta && m.text);

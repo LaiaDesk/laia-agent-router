@@ -60,7 +60,19 @@ export interface ParsedSession {
    */
   cwd: string | null;
   gitBranch: string | null;
-  /** Auto-generated title (`ai-title` event), used as the topic label. */
+  /** Name set by the user with `/rename` (`custom-title` event, last wins). */
+  customTitle: string | null;
+  /** Auto-generated title (`ai-title` event, last wins). */
+  aiTitle: string | null;
+  /** Compaction summary (`summary` event, last wins). */
+  summary: string | null;
+  /** Agent name when the session runs as a named agent (`agent-name` event). */
+  agentName: string | null;
+  /**
+   * The name Claude Code itself shows for this session (same precedence as `/resume`):
+   * agentName > customTitle > aiTitle > summary. Null when none is declared; the label
+   * then falls back to the first human message, as Claude Code does.
+   */
   title: string | null;
   messages: ChatMessage[];
   recaps: Recap[];

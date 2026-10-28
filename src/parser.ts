@@ -6,8 +6,9 @@
  * structure observed in `~/.claude/projects/`:
  *
  *   - Each line is a JSON object with a `type` field.
- *   - Relevant types: `user`, `assistant`, `ai-title`. (Others: mode, attachment,
- *     system, file-history-snapshot… are ignored for the chat.)
+ *   - Relevant types: `user`, `assistant`, and the title events `custom-title` (`/rename`),
+ *     `ai-title`, `summary`, `agent-name`. (Others: mode, attachment, system,
+ *     file-history-snapshot… are ignored for the chat.)
  *   - `message.content` can be a string or an array of blocks:
  *       text | thinking | tool_use | tool_result | image
  *   - Events with `isSidechain: true` belong to subagents → excluded from the thread.
@@ -99,13 +100,21 @@ function extractRecap(text: string): string | null {
  * @param content text of the `.jsonl`
  * @param sessionIdFallback sessionId to use if no event declares it (e.g. the file name)
  */
+/** Trimmed non-empty string, or null. */
+function cleanTitle(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
 export function parseTranscript(content: string, sessionIdFallback: string | null = null): ParsedSession {
   const messages: ChatMessage[] = [];
   const recaps: Recap[] = [];
   let sessionId: string | null = null;
   let cwd: string | null = null;
   let gitBranch: string | null = null;
-  let title: string | null = null;
+  let customTitle: string | null = null;
+  let aiTitle: string | null = null;
+  let summary: string | null = null;
+  let agentName: string | null = null;
   let firstTs: string | null = null;
   let lastTs: string | null = null;
   let lastSignal: LastSignal | null = null;
@@ -137,8 +146,22 @@ export function parseTranscript(content: string, sessionIdFallback: string | nul
 
     const type = ev.type;
 
+    // Title events. Claude Code keeps each of these as "last wins" and names the session
+    // (in `/resume`) with the precedence agentName > customTitle > aiTitle > summary.
+    if (type === 'custom-title') {
+      customTitle = cleanTitle(ev.customTitle) ?? customTitle;
+      continue;
+    }
     if (type === 'ai-title') {
-      if (typeof ev.aiTitle === 'string' && ev.aiTitle.trim()) title = ev.aiTitle.trim();
+      aiTitle = cleanTitle(ev.aiTitle) ?? aiTitle;
+      continue;
+    }
+    if (type === 'summary') {
+      summary = cleanTitle(ev.summary) ?? summary;
+      continue;
+    }
+    if (type === 'agent-name') {
+      agentName = cleanTitle(ev.agentName) ?? agentName;
       continue;
     }
 
@@ -191,7 +214,11 @@ export function parseTranscript(content: string, sessionIdFallback: string | nul
     sessionId: sessionId ?? sessionIdFallback,
     cwd,
     gitBranch,
-    title,
+    customTitle,
+    aiTitle,
+    summary,
+    agentName,
+    title: agentName ?? customTitle ?? aiTitle ?? summary,
     messages,
     recaps,
     firstTs,

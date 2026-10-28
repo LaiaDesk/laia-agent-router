@@ -94,3 +94,38 @@ describe('parseTranscript — robustness', () => {
     expect(viaString.sessionId).toBe('fallback-id');
   });
 });
+
+describe('parseTranscript — session title, same precedence as Claude Code /resume', () => {
+  const line = (o: Record<string, unknown>) => JSON.stringify(o);
+  const user = line({ type: 'user', timestamp: '2026-10-01T10:00:00Z', message: { role: 'user', content: 'hola mundo' } });
+
+  it('reads custom-title, ai-title and summary events, last one wins', () => {
+    const s = parseTranscriptFile(fixture('titles.jsonl'));
+    expect(s.customTitle).toBe('Mi nombre final');
+    expect(s.aiTitle).toBe('Título IA');
+    expect(s.summary).toBe('Resumen de compactación');
+    expect(s.agentName).toBeNull();
+    expect(s.title).toBe('Mi nombre final'); // custom > ai > summary
+    expect(s.messages).toHaveLength(2); // title events are not chat
+  });
+
+  it('agent-name beats everything (Claude Code: agentName || customTitle || aiTitle || summary)', () => {
+    const s = parseTranscript(
+      [line({ type: 'agent-name', agentName: 'Tutor' }), line({ type: 'custom-title', customTitle: 'X' }), user].join('\n'),
+    );
+    expect(s.agentName).toBe('Tutor');
+    expect(s.title).toBe('Tutor');
+  });
+
+  it('falls back to ai-title, then summary, then null', () => {
+    expect(parseTranscript([line({ type: 'ai-title', aiTitle: 'IA' }), line({ type: 'summary', summary: 'S' }), user].join('\n')).title).toBe('IA');
+    expect(parseTranscript([line({ type: 'summary', summary: 'S' }), user].join('\n')).title).toBe('S');
+    expect(parseTranscript(user).title).toBeNull();
+  });
+
+  it('ignores blank titles', () => {
+    const s = parseTranscript([line({ type: 'custom-title', customTitle: '   ' }), line({ type: 'ai-title', aiTitle: 'IA' }), user].join('\n'));
+    expect(s.customTitle).toBeNull();
+    expect(s.title).toBe('IA');
+  });
+});
