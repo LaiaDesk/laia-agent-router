@@ -8,7 +8,9 @@
  *   🟡 awaiting → dot that BLINKS subtly in amber (toggles filled/outline every ~1s).
  *   🔴 blocked  → dot that BLINKS subtly in red.
  *   ⚪ idle/archived → fixed, no animation.
- * The session you have OPEN does not animate (focus rule): you don't notify yourself about where you already are.
+ * `working` always spins, including the OPEN/focused session — that's exactly where you want to see
+ * Claude working. The focus rule only stops the attention states (awaiting/blocked) from blinking at
+ * a topic you're already looking at.
  *
  * Efficiency: the states of all sessions are computed in a SINGLE pass per tick
  * (`recomputeStates`), prefiltering by mtime (the dormant ones are not parsed) and caching the
@@ -21,6 +23,7 @@ import { basename } from 'node:path';
 import type { ProjectEntry, SessionEntry } from '../core/catalog';
 import { defaultProjectsRoot, listProjects } from '../core/catalog';
 import { SESSION_URI_SCHEME, sessionUriPath } from '../core/openMarker';
+import { stateIconSpec } from '../core/stateIcon';
 import { getDetail, sessionLabel } from '../core/details';
 import type { HookSignal } from '../core/liveSignal';
 import type { MetaStore } from '../core/store';
@@ -92,21 +95,16 @@ function stateLabel(state: SessionState): string {
  * (open session) freezes the animation: shows the fixed state, without spinning or blinking.
  */
 function iconFor(state: SessionState, blinkOn: boolean, frozen: boolean, archived: boolean): vscode.ThemeIcon {
-  if (archived) return new vscode.ThemeIcon('archive');
-  const yellow = new vscode.ThemeColor('charts.yellow');
-  const red = new vscode.ThemeColor('charts.red');
-  const green = new vscode.ThemeColor('charts.green');
-  switch (state) {
-    case 'working':
-      // Native spin (animates on its own). Frozen: a fixed gear.
-      return new vscode.ThemeIcon(frozen ? 'gear' : 'sync~spin', green);
-    case 'awaiting':
-      return new vscode.ThemeIcon(frozen || blinkOn ? 'circle-filled' : 'circle-outline', yellow);
-    case 'blocked':
-      return new vscode.ThemeIcon(frozen || blinkOn ? 'circle-filled' : 'circle-outline', red);
-    case 'idle':
-      return new vscode.ThemeIcon('circle-outline');
-  }
+  const spec = stateIconSpec(state, { blinkOn, frozen, archived });
+  const themeColor =
+    spec.color === 'green'
+      ? new vscode.ThemeColor('charts.green')
+      : spec.color === 'yellow'
+        ? new vscode.ThemeColor('charts.yellow')
+        : spec.color === 'red'
+          ? new vscode.ThemeColor('charts.red')
+          : undefined;
+  return new vscode.ThemeIcon(spec.codicon, themeColor);
 }
 
 function sameCount(a: AttentionCount, b: AttentionCount): boolean {

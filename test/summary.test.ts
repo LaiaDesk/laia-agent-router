@@ -36,4 +36,25 @@ describe('buildThreadSummary', () => {
   it('includes the project when present', () => {
     expect(buildThreadSummary(threads)).toContain('/Users/x/web');
   });
+
+  it('falls back to goal + latest message when a thread has no recaps', () => {
+    const md = buildThreadSummary([
+      {
+        label: 'Fallback thread',
+        recaps: [],
+        firstMessage: 'Build a CSV exporter',
+        lastMessage: 'Exporter implemented and tested',
+        messageCount: 12,
+      },
+    ]);
+    expect(md).toContain('Build a CSV exporter');
+    expect(md).toContain('Exporter implemented and tested');
+    // with real fallback content we should NOT show the empty placeholder
+    expect(md.toLowerCase()).not.toContain('no recaps');
+  });
+
+  it('still notes empty threads with neither recaps nor messages', () => {
+    const md = buildThreadSummary([{ label: 'Truly empty', recaps: [] }]);
+    expect(md.toLowerCase()).toContain('no recaps');
+  });
 });

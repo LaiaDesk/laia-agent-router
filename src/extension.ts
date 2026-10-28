@@ -493,30 +493,43 @@ export function activate(context: vscode.ExtensionContext): void {
   cmd('laiaChats.summarizeSelection', async (node: TreeNode, nodes?: TreeNode[]) => {
     const sel = selectedSessions(node, nodes);
     if (!sel.length) return;
+    const clip = (s: string, max = 280): string => {
+      const clean = s.replace(/\s+/g, ' ').trim();
+      return clean.length > max ? clean.slice(0, max) + '…' : clean;
+    };
     const threads: ThreadDigest[] = sel.map((n) => {
       try {
         const detail = getDetail(n.session.path);
+        const firstUser = detail.messages.find((m) => m.role === 'user' && !m.meta && m.text);
+        const lastAssistant = [...detail.messages].reverse().find((m) => m.role === 'assistant' && m.text);
         return {
           label: sessionDisplayName(n.session.id, n.session.path),
           project: detail.cwd ?? undefined,
           ts: detail.lastTs,
           recaps: detail.recaps.map((r) => ({ text: r.text })),
+          firstMessage: firstUser ? clip(firstUser.text) : undefined,
+          lastMessage: lastAssistant ? clip(lastAssistant.text) : undefined,
+          messageCount: detail.messages.length,
         };
       } catch {
         return { label: sessionDisplayName(n.session.id, n.session.path), recaps: [] };
       }
     });
-    const summary = buildThreadSummary(threads);
-    const doc = await vscode.workspace.openTextDocument({ content: summary, language: 'markdown' });
-    await vscode.window.showTextDocument(doc);
-    await vscode.env.clipboard.writeText(summary);
-    const cwd = safeCwd(sel[0]!.session.path);
-    const terminal = vscode.window.createTerminal({ name: 'Laia · new session', cwd: cwd ?? undefined });
-    terminal.show();
-    terminal.sendText('claude');
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t('Summary of {0} thread(s) copied to clipboard — paste it into the new session to seed it.', sel.length),
-    );
+    try {
+      const summary = buildThreadSummary(threads);
+      const doc = await vscode.workspace.openTextDocument({ content: summary, language: 'markdown' });
+      await vscode.window.showTextDocument(doc);
+      await vscode.env.clipboard.writeText(summary);
+      const cwd = safeCwd(sel[0]!.session.path);
+      const terminal = vscode.window.createTerminal({ name: 'Laia · new session', cwd: cwd ?? undefined });
+      terminal.show();
+      terminal.sendText('claude');
+      void vscode.window.showInformationMessage(
+        vscode.l10n.t('Summary of {0} thread(s) copied to clipboard — paste it into the new session to seed it.', sel.length),
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(vscode.l10n.t('Could not build the summary: {0}', (err as Error).message));
+    }
   });
 
   cmd('laiaChats.deleteForever', async (node: TreeNode, nodes?: TreeNode[]) => {
