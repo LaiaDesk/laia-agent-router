@@ -1,8 +1,8 @@
 /**
  * Session title the way Claude Code stores it (verified in binary 2.1.332).
  *
- * `/rename` does two things: appends `{"type":"custom-title","customTitle":…,"sessionId":…}` to the
- * transcript and writes a sidecar `<project dir>/<sessionId>/custom-title.json`. When listing
+ * `/rename` appends `{"type":"custom-title",…}` AND `{"type":"agent-name",…}` to the transcript
+ * and writes a sidecar `<project dir>/<sessionId>/custom-title.json`. When listing
  * sessions it resolves the custom title as: last `custom-title` event in the transcript → sidecar →
  * (older event). A live session mirrors the title to claude.ai; a closed one does so on next resume.
  *
@@ -28,8 +28,16 @@ export function parseSidecar(text: string): string | null {
   }
 }
 
+/**
+ * The two transcript events `/rename` appends. Claude Code's label is
+ * `agentName || customTitle || aiTitle || …` and both its own `/rename` and its automatic
+ * naming also set `agent-name`, so a `custom-title` alone never wins once a session has one.
+ */
 export function renameEventLine(title: string, sessionId: string): string {
-  return JSON.stringify({ type: 'custom-title', customTitle: title, sessionId }) + '\n';
+  return (
+    JSON.stringify({ type: 'custom-title', customTitle: title, sessionId }) + '\n' +
+    JSON.stringify({ type: 'agent-name', agentName: title, sessionId }) + '\n'
+  );
 }
 
 export function sidecarJson(title: string, nowIso: string): string {

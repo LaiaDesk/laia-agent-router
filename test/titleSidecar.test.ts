@@ -27,9 +27,12 @@ describe('pure helpers (same layout and format as Claude Code /rename)', () => {
     expect(parseSidecar('{"title":"x"}')).toBeNull();
   });
 
-  it('renameEventLine is the exact transcript event Claude Code appends', () => {
-    expect(JSON.parse(renameEventLine('Nuevo nombre', ID))).toEqual({ type: 'custom-title', customTitle: 'Nuevo nombre', sessionId: ID });
-    expect(renameEventLine('x', ID).endsWith('\n')).toBe(true);
+  it('renameEventLine is the pair of transcript events Claude Code appends (custom-title + agent-name)', () => {
+    const lines = renameEventLine('Nuevo nombre', ID).split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe('');
+    expect(JSON.parse(lines[0]!)).toEqual({ type: 'custom-title', customTitle: 'Nuevo nombre', sessionId: ID });
+    expect(JSON.parse(lines[1]!)).toEqual({ type: 'agent-name', agentName: 'Nuevo nombre', sessionId: ID });
   });
 
   it('sidecarJson records who renamed and when', () => {
@@ -47,7 +50,7 @@ describe('filesystem', () => {
     expect(readSidecarTitle(transcript, ID)).toBe('Desde sidecar');
   });
 
-  it('applyRename appends one event line and writes the sidecar, leaving history intact', () => {
+  it('applyRename appends both events and writes the sidecar, leaving history intact', () => {
     const transcript = join(dir, `${ID}.jsonl`);
     const before = '{"type":"user","sessionId":"' + ID + '","message":{"role":"user","content":"hola"}}\n';
     writeFileSync(transcript, before);
@@ -55,8 +58,9 @@ describe('filesystem', () => {
     const after = readFileSync(transcript, 'utf8');
     expect(after.startsWith(before)).toBe(true);
     const lines = after.trim().split('\n');
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(JSON.parse(lines[1]!)).toEqual({ type: 'custom-title', customTitle: 'Mi título', sessionId: ID });
+    expect(JSON.parse(lines[2]!)).toEqual({ type: 'agent-name', agentName: 'Mi título', sessionId: ID });
     expect(readSidecarTitle(transcript, ID)).toBe('Mi título');
   });
 
@@ -65,7 +69,7 @@ describe('filesystem', () => {
     writeFileSync(transcript, '{"type":"user","sessionId":"x"}');
     applyRename(transcript, ID, 'T', '2026-10-28T10:00:00.000Z');
     const lines = readFileSync(transcript, 'utf8').trim().split('\n');
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(JSON.parse(lines[0]!).type).toBe('user');
   });
 
