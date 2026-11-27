@@ -331,7 +331,13 @@ export class SessionsTree implements vscode.TreeDataProvider<TreeNode> {
   }
 
   getChildren(node?: TreeNode): TreeNode[] {
-    if (!node) return [...this.projects, ...this.boardProjects].map((project) => ({ kind: 'project', project }));
+    if (!node) {
+      // Pinned projects (e.g. the tutor) on top, keeping recency order within each group.
+      const all = [...this.projects, ...this.boardProjects];
+      const pinned = all.filter((p) => this.store.isPinned(p.key));
+      const rest = all.filter((p) => !this.store.isPinned(p.key));
+      return [...pinned, ...rest].map((project) => ({ kind: 'project', project }));
+    }
     if (node.kind === 'project') {
       const taskNodes: TreeNode[] = this.tasksOf(node.project).map((task) => {
         const child: TreeNode = { kind: 'task', task, project: node.project };
@@ -394,13 +400,17 @@ export class SessionsTree implements vscode.TreeDataProvider<TreeNode> {
   getTreeItem(node: TreeNode): vscode.TreeItem {
     if (node.kind === 'task') return this.taskItem(node);
     if (node.kind === 'project') {
-      const item = new vscode.TreeItem(projectShortName(node.project), vscode.TreeItemCollapsibleState.Collapsed);
+      const pinned = this.store.isPinned(node.project.key);
+      const item = new vscode.TreeItem(
+        projectShortName(node.project),
+        pinned ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
+      );
       const nTasks = this.tasksOf(node.project).length;
       item.description = nTasks
         ? `${node.project.sessions.length} · ${vscode.l10n.t('{0} task(s)', nTasks)}`
         : String(node.project.sessions.length);
-      item.iconPath = new vscode.ThemeIcon('folder');
-      item.contextValue = 'project';
+      item.iconPath = new vscode.ThemeIcon(pinned ? 'pinned' : 'folder');
+      item.contextValue = pinned ? 'project-pinned' : 'project';
       item.tooltip = node.project.dir;
       return item;
     }
@@ -413,7 +423,7 @@ export class SessionsTree implements vscode.TreeDataProvider<TreeNode> {
     let lastTs: string | null = null;
     try {
       const detail = getDetail(s.path);
-      label = label ?? sessionLabel(detail, s.id);
+      label = label ?? sessionLabel(detail, s.id, s.path);
       recaps = detail.recaps.length;
       messages = detail.messages.length;
       lastTs = detail.lastTs;

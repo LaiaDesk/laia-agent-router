@@ -101,5 +101,11 @@
   "New task": "Nueva tarea",
   "What has to be done? (one line; the tutor writes the brief)": "¿Qué hay que hacer? (una línea; el encargo lo redacta el tutor)",
   "Your answer": "Tu respuesta",
-  "New status": "Nuevo estado"
+  "New status": "Nuevo estado",
+  "Answer": "Responder",
+  "Rename session (same name in Claude Code and claude.ai)": "Renombrar sesión (mismo nombre en Claude Code y claude.ai)",
+  "The name cannot be empty.": "El nombre no puede estar vacío.",
+  "Could not rename: {0}": "No se pudo renombrar: {0}",
+  "Renamed; sent /rename to the live session so claude.ai updates now.": "Renombrada; enviado /rename a la sesión abierta para que claude.ai se actualice ya.",
+  "Renamed. claude.ai will show it the next time the session is resumed.": "Renombrada. claude.ai lo mostrará la próxima vez que se reanude la sesión."
 }

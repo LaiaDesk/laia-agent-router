@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { MetaStore } from '../src/core/store';
-import { listProjects, isTempProject } from '../src/core/catalog';
+import { listProjects, listRootFolders, isTempProject } from '../src/core/catalog';
 import { collectRecaps, search } from '../src/core/insights';
 import { clearDetailCache } from '../src/core/details';
 
@@ -74,6 +74,17 @@ describe('catalog.listProjects', () => {
   });
 });
 
+describe('catalog.listRootFolders', () => {
+  it('lists subfolders of the roots, skipping hidden entries, files and missing roots', () => {
+    const root = mkdtempSync(join(tmpdir(), 'laia-ambito-'));
+    mkdirSync(join(root, 'projB'));
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'notes.md'), 'x');
+    expect(listRootFolders([root, join(root, 'missing')])).toEqual([join(root, 'projB')]);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
 describe('insights — recaps and search', () => {
   let root: string;
   beforeAll(() => {
@@ -101,5 +112,17 @@ describe('insights — recaps and search', () => {
 
   it('empty search returns nothing', () => {
     expect(search(listProjects(root), '   ')).toHaveLength(0);
+  });
+});
+
+describe('MetaStore — pinned projects', () => {
+  it('toggles and persists pins across instances', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'laia-pin-')), 'store.json');
+    const a = new MetaStore(path);
+    expect(a.isPinned('-tutor')).toBe(false);
+    expect(a.togglePinned('-tutor')).toBe(true);
+    expect(new MetaStore(path).isPinned('-tutor')).toBe(true);
+    expect(a.togglePinned('-tutor')).toBe(false);
+    expect(new MetaStore(path).isPinned('-tutor')).toBe(false);
   });
 });

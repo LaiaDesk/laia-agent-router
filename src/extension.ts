@@ -9,16 +9,18 @@
 import * as vscode from 'vscode';
 import { homedir } from 'node:os';
 import { join, basename, dirname } from 'node:path';
-import { unlinkSync, existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyFileSync } from 'node:fs';
+import { appendFileSync, unlinkSync, existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { defaultProjectsRoot } from './core/catalog';
-import { getDetail, sessionLabel } from './core/details';
+import { defaultProjectsRoot, listRootFolders } from './core/catalog';
+import { getDetail, sessionLabel, clearDetailCache } from './core/details';
+import { applyRename } from './core/titleSidecar';
 import { collectRecaps, search } from './core/insights';
 import { resolveProjectPath, projectTemplate } from './core/newProject';
 import { buildThreadSummary, type ThreadDigest } from './core/summary';
 import { parseSignal, type HookSignal } from './core/liveSignal';
 import { mergeHookConfig } from './core/hookInstall';
 import { sessionIdFromUri, openDecoration } from './core/openMarker';
+import { titleEventLine } from './core/renameSession';
 import { terminalName, terminalMatchesSession } from './core/terminalName';
 import { MetaStore } from './core/store';
 import type { StateThresholds } from './core/state';
@@ -102,7 +104,28 @@ export function activate(context: vscode.ExtensionContext): void {
     /* read-only home: the board simply stays empty */
   }
   const boardWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(defaultLaiaHome(), 'tasks.json'));
-  const refreshBoard = () => tree.reload();
+  /** Task node for board commands when the tree node is not at hand. */
+  const boardNode = (task: Task): TreeNode => ({
+    kind: 'task',
+    task,
+    project: { key: `board:${task.project}`, dir: task.project, displayName: task.project, sessions: [], lastActivityMs: 0 },
+  });
+  const pendingForJuan = (t: Task) => !!t.question && t.question.answer === undefined && t.question.for === 'juan';
+  // Toast when a NEW question for Juan appears (seeded at startup so old ones don't storm).
+  let seenQuestions = new Set(board.read().tasks.filter(pendingForJuan).map((t) => t.id));
+  const refreshBoard = () => {
+    tree.reload();
+    const open = board.read().tasks.filter(pendingForJuan);
+    for (const t of open) {
+      if (seenQuestions.has(t.id)) continue;
+      void vscode.window
+        .showWarningMessage(`[${t.id}] ${t.title}\n${t.question!.text}`, vscode.l10n.t('Answer'))
+        .then((pick) => {
+          if (pick) void vscode.commands.executeCommand('laiaChats.answerTask', boardNode(t));
+        });
+    }
+    seenQuestions = new Set(open.map((t) => t.id));
+  };
   boardWatcher.onDidCreate(refreshBoard);
   boardWatcher.onDidChange(refreshBoard);
   boardWatcher.onDidDelete(refreshBoard);
@@ -225,7 +248,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     const meta = store.get(session.id);
-    const title = meta.label ?? sessionLabel(detail, session.id);
+    const title = meta.label ?? sessionLabel(detail, session.id, session.path);
 
     if (!panel) {
       panel = vscode.window.createWebviewPanel('laiaChat', 'Laia Chat', vscode.ViewColumn.Active, {
@@ -278,7 +301,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const meta = store.get(sessionId);
     if (meta.label) return meta.label;
     try {
-      return sessionLabel(getDetail(path), sessionId);
+      return sessionLabel(getDetail(path), sessionId, path);
     } catch {
       return sessionId.slice(0, 8);
     }
@@ -600,12 +623,36 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
+  // Rename = Claude Code's own title. Writes exactly what `/rename` writes (transcript event +
+  // sidecar) so `/resume` and claude.ai show the same name; if the session is live in one of our
+  // terminals, also sends `/rename` so Claude syncs it to claude.ai right away.
   cmd('laiaChats.rename', async (node: TreeNode) => {
     if (node?.kind !== 'session') return;
-    const current = store.get(node.session.id).label ?? '';
-    const value = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Topic label'), value: current });
+    const { session } = node;
+    const current = sessionDisplayName(session.id, session.path);
+    const value = await vscode.window.showInputBox({
+      title: vscode.l10n.t('Rename session (same name in Claude Code and claude.ai)'),
+      value: current,
+      valueSelection: [0, current.length],
+      validateInput: (v) => (v.trim() ? null : vscode.l10n.t('The name cannot be empty.')),
+    });
     if (value === undefined) return;
-    store.setLabel(node.session.id, value);
+    const name = value.trim();
+    try {
+      applyRename(session.path, session.id, name, new Date().toISOString());
+    } catch (err) {
+      void vscode.window.showErrorMessage(vscode.l10n.t('Could not rename: {0}', (err as Error).message));
+      return;
+    }
+    store.setLabel(session.id, ''); // the local label is no longer needed: Claude's title is the name
+    clearDetailCache();
+    const live = findTerminal(session.id, session.path);
+    if (live) {
+      live.sendText(`/rename ${name}`);
+      void vscode.window.setStatusBarMessage(vscode.l10n.t('Renamed; sent /rename to the live session so claude.ai updates now.'), 4000);
+    } else {
+      void vscode.window.setStatusBarMessage(vscode.l10n.t('Renamed. claude.ai will show it the next time the session is resumed.'), 4000);
+    }
     tree.reload();
   });
 
@@ -650,7 +697,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
   async function pickProjectCwd(): Promise<string | undefined> {
     const known = tree.knownCwds();
-    const items: vscode.QuickPickItem[] = known.map((cwd) => ({ label: basename(cwd), description: cwd }));
+    // Subfolders of the ámbito roots: projects with no transcript yet are offered too.
+    const roots = (vscode.workspace.getConfiguration('laiaChats').get<string[]>('taskProjectRoots') ?? [])
+      .map((r) => resolveProjectPath(r, homedir()))
+      .filter(Boolean);
+    const fromRoots = listRootFolders(roots)
+      .filter((cwd) => !known.includes(cwd))
+      .sort((a, b) => a.localeCompare(b));
+    const items: vscode.QuickPickItem[] = [...known, ...fromRoots].map((cwd) => ({ label: basename(cwd), description: cwd }));
     items.push({ label: vscode.l10n.t('Other folder…'), description: '' });
     const pick = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('Project of the task'), matchOnDescription: true });
     if (!pick) return undefined;
@@ -709,12 +763,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   cmd('laiaChats.openTask', (node?: TreeNode) => {
     if (node?.kind !== 'task') return;
-    const sessionNode = sessionNodeFor(node.task);
+    const t = node.task;
+    // A pending decision comes first: clicking the task opens the question directly.
+    if (t.question && t.question.answer === undefined && t.question.for === 'juan') {
+      void vscode.commands.executeCommand('laiaChats.answerTask', node);
+      return;
+    }
+    const sessionNode = sessionNodeFor(t);
     if (sessionNode) {
       openSession(sessionNode);
       return;
     }
-    const t = node.task;
     const q = t.question && t.question.answer === undefined ? ` · ${t.question.text}` : '';
     void vscode.window.showInformationMessage(`[${t.id}] ${t.title} · ${vscode.l10n.t(taskChipText(t.status), t.gate?.missing ?? '')}${q}`);
   });

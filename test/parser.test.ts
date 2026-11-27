@@ -129,3 +129,14 @@ describe('parseTranscript — session title, same precedence as Claude Code /res
     expect(s.title).toBe('IA');
   });
 });
+
+describe('titleEventLine — rename round trip', () => {
+  it('an appended custom-title wins over the previous title, like /rename', async () => {
+    const { titleEventLine } = await import('../src/core/renameSession');
+    const { readFileSync } = await import('node:fs');
+    const base = readFileSync(fixture('basic.jsonl'), 'utf8');
+    const s = parseTranscript(base + titleEventLine('sess-basic', 'Nuevo nombre'), 'sess-basic');
+    expect(s.customTitle).toBe('Nuevo nombre');
+    expect(s.title).toBe('Nuevo nombre');
+  });
+});

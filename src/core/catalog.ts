@@ -47,6 +47,33 @@ export function decodeProjectDisplay(key: string): string {
   return '/' + body;
 }
 
+/**
+ * Subfolders of the given roots (the three ámbitos), offered as task projects even when
+ * they have no transcript yet. Hidden folders and non-directories are skipped; a missing
+ * root contributes nothing.
+ */
+export function listRootFolders(roots: string[]): string[] {
+  const out: string[] = [];
+  for (const root of roots) {
+    let names: string[];
+    try {
+      names = readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (name.startsWith('.')) continue;
+      const dir = join(root, name);
+      try {
+        if (statSync(dir).isDirectory()) out.push(dir);
+      } catch {
+        // vanished or unreadable: skip
+      }
+    }
+  }
+  return out;
+}
+
 export function listProjects(root: string, opts: { includeTemp?: boolean } = {}): ProjectEntry[] {
   let dirs: string[];
   try {

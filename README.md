@@ -49,9 +49,14 @@ Router is for that workflow — the "router of attention" for people juggling ma
 ## Principles
 
 - **Your transcripts are the single source of truth, and they are read-only.** The extension never
-  modifies Claude Code's `.jsonl` files. Everything derived (status, labels, archiving) lives in a
-  disposable store that can be rebuilt at any time. The only destructive action is an explicit,
-  double-confirmed "delete permanently".
+  rewrites Claude Code's `.jsonl` files. Everything derived (status, archiving) lives in a disposable
+  store that can be rebuilt at any time. The only destructive action is an explicit, double-confirmed
+  "delete permanently".
+- **One name per session, the one Claude Code uses.** Labels are resolved exactly like `/resume`
+  does (agent name → `/rename` title → `custom-title.json` sidecar → AI title → summary → first
+  message). "Rename" writes what `/rename` writes (an appended `custom-title` event plus the sidecar)
+  and, if the session is live in one of our terminals, sends `/rename` so claude.ai updates at once.
+  That append is the single, deliberate exception to read-only.
 
 ## Requirements
 

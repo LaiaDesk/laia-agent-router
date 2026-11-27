@@ -88,6 +88,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "laiaChats.togglePin",
+        "title": "%command.togglePin.title%",
+        "category": "Laia Agent Router",
+        "icon": "$(pin)"
+      },
+      {
         "command": "laiaChats.open",
         "title": "%command.open.title%",
         "category": "Laia Agent Router"
@@ -258,12 +264,17 @@
       "view/item/context": [
         {
           "command": "laiaChats.newSession",
-          "when": "view == laiaChats.sessions && viewItem == project",
+          "when": "view == laiaChats.sessions && (viewItem == project || viewItem == project-pinned)",
           "group": "inline@1"
         },
         {
+          "command": "laiaChats.togglePin",
+          "when": "view == laiaChats.sessions && (viewItem == project || viewItem == project-pinned)",
+          "group": "2_manage@1"
+        },
+        {
           "command": "laiaChats.addTask",
-          "when": "view == laiaChats.sessions && viewItem == project",
+          "when": "view == laiaChats.sessions && (viewItem == project || viewItem == project-pinned)",
           "group": "inline@0"
         },
         {
@@ -345,6 +356,18 @@
           "type": "string",
           "default": "",
           "description": "%config.newProjectRoot.description%"
+        },
+        "laiaChats.taskProjectRoots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "~/LaiaDesk_repo",
+            "~/NexoSmart-repo",
+            "/Applications/XAMPP/xamppfiles/htdocs"
+          ],
+          "description": "%config.taskProjectRoots.description%"
         },
         "laiaChats.includeTempProjects": {
           "type": "boolean",

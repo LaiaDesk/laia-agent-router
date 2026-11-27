@@ -21,9 +21,11 @@ export interface SessionMeta {
 interface StoreData {
   sessions: Record<string, SessionMeta>;
   settings: { showArchived: boolean };
+  /** Project keys pinned to the top of the tree (e.g. the tutor's folder). */
+  pinnedProjects: string[];
 }
 
-const EMPTY: StoreData = { sessions: {}, settings: { showArchived: false } };
+const EMPTY: StoreData = { sessions: {}, settings: { showArchived: false }, pinnedProjects: [] };
 
 export class MetaStore {
   private data: StoreData;
@@ -38,6 +40,7 @@ export class MetaStore {
       return {
         sessions: parsed.sessions ?? {},
         settings: { showArchived: parsed.settings?.showArchived ?? false },
+        pinnedProjects: Array.isArray(parsed.pinnedProjects) ? parsed.pinnedProjects.filter((k) => typeof k === 'string') : [],
       };
     } catch {
       return structuredClone(EMPTY);
@@ -81,6 +84,19 @@ export class MetaStore {
   /** Mute a session until `until` (epoch ms), or clear the snooze with `undefined`. */
   setSnoozedUntil(id: string, until: number | undefined): void {
     this.mutate(id, { snoozedUntil: until });
+  }
+
+  isPinned(projectKey: string): boolean {
+    return this.data.pinnedProjects.includes(projectKey);
+  }
+
+  togglePinned(projectKey: string): boolean {
+    const pinned = !this.isPinned(projectKey);
+    this.data.pinnedProjects = pinned
+      ? [...this.data.pinnedProjects, projectKey]
+      : this.data.pinnedProjects.filter((k) => k !== projectKey);
+    this.persist();
+    return pinned;
   }
 
   get showArchived(): boolean {
